@@ -7,6 +7,9 @@
 #include <moveit/task_constructor/stages.h>
 #include <geometry_msgs/msg/pose_array.hpp>
 
+#include <tf2/LinearMath/Quaternion.h>
+#include <tf2/LinearMath/Matrix3x3.h>
+
 #if __has_include(<tf2_geometry_msgs/tf2_geometry_msgs.hpp>)
 #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 #else
@@ -52,15 +55,17 @@ struct CubeInfo
   double pick_x, pick_y;
   double place_x, place_y;
   int layer;
+  double yaw;
 };
 
 static const std::vector<CubeInfo> HARDCODED_CUBES = {
-  { "cube_1", -0.154,  0.400,  PYRAMID_X + STEP,       PYRAMID_Y, 1 },
-  { "cube_2", -0.090,  0.390,  PYRAMID_X,              PYRAMID_Y, 1 },
-  { "cube_3",  0.130,  0.400,  PYRAMID_X - STEP,       PYRAMID_Y, 1 },
-  { "cube_4", -0.100,  0.250,  PYRAMID_X + STEP / 2.0, PYRAMID_Y, 2 },
-  { "cube_5", -0.150,  0.200,  PYRAMID_X - STEP / 2.0, PYRAMID_Y, 2 },
-  { "cube_6",  0.100,  0.200,  PYRAMID_X,              PYRAMID_Y, 3 },
+  // name,    pick_x,  pick_y,  place_x,                place_y,   layer, yaw
+  { "cube_1", -0.154,  0.400,  PYRAMID_X + STEP,       PYRAMID_Y, 1,     0.0          }, 
+  { "cube_2", -0.090,  0.390,  PYRAMID_X,              PYRAMID_Y, 1,     M_PI / 6     }, 
+  { "cube_3",  0.130,  0.400,  PYRAMID_X - STEP,       PYRAMID_Y, 1,    -M_PI / 4     },
+  { "cube_4", -0.100,  0.250,  PYRAMID_X + STEP / 2.0, PYRAMID_Y, 2,     M_PI / 4     },  
+  { "cube_5", -0.150,  0.200,  PYRAMID_X - STEP / 2.0, PYRAMID_Y, 2,     M_PI / 5     }, 
+  { "cube_6",  0.100,  0.200,  PYRAMID_X,              PYRAMID_Y, 3,    -M_PI / 3     }, 
 };
 
 double placeCentreZ(int layer)
@@ -146,7 +151,12 @@ void MTCPyramidNode::setupPlanningScene(const std::vector<CubeInfo>& cubes)
     pose.position.x    = cube.pick_x;
     pose.position.y    = cube.pick_y;
     pose.position.z    = SURFACE_Z + CUBE_SIZE / 2.0;
-    pose.orientation.w = 1.0;
+    // pose.orientation.w = 1.0;
+
+    tf2::Quaternion q;
+    q.setRPY(0.0, 0.0, cube.yaw);
+    pose.orientation = tf2::toMsg(q);
+    
     obj.primitives.push_back(shape);
     obj.primitive_poses.push_back(pose);
     obj.operation = moveit_msgs::msg::CollisionObject::ADD;
@@ -608,7 +618,15 @@ void MTCPyramidNode::run()
     {
       const auto& p = detected_poses->poses[i];
       auto [px, py, layer] = place_positions[i];
-      cubes.push_back({ names[i], p.position.x, p.position.y, px, py, layer });
+
+      // Extract yaw from the published quaternion
+      tf2::Quaternion q(p.orientation.x, p.orientation.y,
+                        p.orientation.z, p.orientation.w);
+      double roll, pitch, yaw;
+      tf2::Matrix3x3(q).getRPY(roll, pitch, yaw);
+
+      cubes.push_back({ names[i], p.position.x, p.position.y,
+                        px, py, layer, yaw });
     }
   }
 
